@@ -23,10 +23,10 @@
   },
   "author": "Lunar Paradox",
   "homepage": "https://lunarparadox.com",
-  "funding": "https://github.com/nff747",
+  "funding": "https://github.com/n1khy",
   "repository": {
     "type": "git",
-    "url": "https://github.com/nff747/agentic-memory-kv.git"
+    "url": "https://github.com/n1khy/agentic-memory-kv.git"
   },
   "bin": {
     "agentic-kv": "./bin/agentic-kv.js"
