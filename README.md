@@ -23,4 +23,4 @@ Build and test with `npm install`, `npm run build` and `npm test`. The CLI's `st
 
 ---
 
-*A component of the [Lunar Paradox](https://lunarparadox.com) applied systems & graphics laboratory. Engineered by nff747.*
+*A component of the [Lunar Paradox](https://lunarparadox.com) applied systems & graphics laboratory. Engineered by n1khy.*
