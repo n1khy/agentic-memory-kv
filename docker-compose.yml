@@ -1,0 +1,6 @@
+services:
+  agentic-memory-kv:
+    build: .
+    container_name: agentic-memory-kv-dev
+    volumes:
+      - .:/app
