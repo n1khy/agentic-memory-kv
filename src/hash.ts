@@ -1,3 +1,5 @@
+const encoder = new TextEncoder();
+
 export class KeyHasher {
   private static FNV_OFFSET_BASIS = 0xcbf29ce484222325n;
   private static FNV_PRIME = 0x100000001b3n;
@@ -9,7 +11,7 @@ export class KeyHasher {
 
     let bytes: Uint8Array;
     if (typeof key === 'string') {
-      bytes = Buffer.from(key, 'utf-8');
+      bytes = encoder.encode(key);
     } else {
       bytes = key;
     }
