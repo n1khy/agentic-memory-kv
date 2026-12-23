@@ -34,10 +34,13 @@ export interface SnapshotData {
   entries: [string, any][];
 }
 
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
 export class MemorySnapshot {
   public static create(entries: [string, any][]): Uint8Array {
     const payloadStr = JSON.stringify(entries);
-    const checksum = calculateCRC32(Buffer.from(payloadStr, 'utf-8'));
+    const checksum = calculateCRC32(encoder.encode(payloadStr));
     const data: SnapshotData = {
       version: 1,
       createdAt: Date.now(),
@@ -45,13 +48,13 @@ export class MemorySnapshot {
       entries
     };
     const jsonStr = JSON.stringify(data);
-    return Buffer.from(jsonStr, 'utf-8');
+    return encoder.encode(jsonStr);
   }
 
   public static restore(bytes: Uint8Array): [string, any][] {
     let data: SnapshotData;
     try {
-      const jsonStr = Buffer.from(bytes).toString('utf-8');
+      const jsonStr = decoder.decode(bytes);
       data = JSON.parse(jsonStr);
     } catch (e: any) {
       throw new SnapshotCorruptedError(`Failed to parse snapshot JSON: ${e.message}`);
@@ -63,7 +66,7 @@ export class MemorySnapshot {
 
     if (data.checksum !== undefined) {
       const payloadStr = JSON.stringify(data.entries);
-      const computed = calculateCRC32(Buffer.from(payloadStr, 'utf-8'));
+      const computed = calculateCRC32(encoder.encode(payloadStr));
       if (computed !== data.checksum) {
         throw new SnapshotCorruptedError(`Snapshot CRC32 checksum mismatch: expected ${data.checksum}, computed ${computed}`);
       }

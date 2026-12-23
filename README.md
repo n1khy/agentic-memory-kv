@@ -15,7 +15,7 @@ console.log(memory.get(100n));
 
 Shared memory requires a runtime that supports `SharedArrayBuffer` and atomics. A contended lock cannot be acquired when `Atomics.wait` is unavailable; the operation throws rather than continuing without a lock. A worker terminating while holding the lock has no recovery mechanism. Test your target platform and worker lifecycle before using it.
 
-The other exported components are independent utilities, not automatically integrated database features. In particular, `MemoryTransaction` records operations and does not atomically apply or roll them back; `WriteAheadLog` stores records in memory and is not durable. Snapshot and some other helpers rely on Node APIs. Do not assume that all exports work in a browser or edge runtime, or that memory, tags and vector indexes are shared between workers.
+The other exported components are independent utilities, not automatically integrated database features. In particular, `MemoryTransaction` records operations and does not atomically apply or roll them back; `WriteAheadLog` stores records in memory and is not durable. `src/` uses standard Web/JS APIs (`SharedArrayBuffer`, `Atomics`, `TextEncoder`/`TextDecoder`), while `bin/agentic-kv.js` is a Node CLI. Do not assume that tags, vector indexes, or other in-memory helpers are shared between workers.
 
 Build and test with `npm install`, `npm run build` and `npm test`. The CLI's `stats` command reports that it is not connected to a live store; it does not inspect a running service.
 
