@@ -2,6 +2,7 @@ import { FutexLock } from './futex.js';
 import { KeyHasher } from './hash.js';
 import { VectorEmbeddingStore } from './embeddings.js';
 import { TagIndex } from './tags.js';
+import { MemorySnapshot, SnapshotCorruptedError } from './snapshot.js';
 
 export interface AgenticMemoryKVOptions {
   maxSize?: number;
@@ -354,6 +355,108 @@ export class AgenticMemoryKV {
         results.push(this.getNode(index, N_VALUE));
       }
       return results;
+    } finally {
+      this.unlock();
+    }
+  }
+
+  /**
+   * Creates a CRC32-verified binary snapshot of all non-expired entries.
+   */
+  public createSnapshot(): Uint8Array {
+    this.lock();
+    try {
+      const now = BigInt(Date.now());
+      const entries: [string, { value: string; expiry: string }][] = [];
+      for (let i = 0; i < this.capacity; i++) {
+        const key = this.getNode(i, N_KEY);
+        if (key === NULL) continue;
+        const expiry = this.getNode(i, N_EXPIRY);
+        if (expiry !== 0n && expiry <= now) continue;
+        const value = this.getNode(i, N_VALUE);
+        entries.push([
+          key.toString(),
+          { value: value.toString(), expiry: expiry.toString() }
+        ]);
+      }
+      return MemorySnapshot.create(entries);
+    } finally {
+      this.unlock();
+    }
+  }
+
+  /**
+   * Validates a CRC32-verified binary snapshot and atomically replaces live KV state.
+   * Throws SnapshotCorruptedError or RangeError/Error without mutating live state on failure.
+   */
+  public restoreFromSnapshot(snapshot: Uint8Array): number {
+    if (!(snapshot instanceof Uint8Array)) {
+      throw new SnapshotCorruptedError('Snapshot must be a Uint8Array');
+    }
+
+    const rawEntries = MemorySnapshot.restore(snapshot);
+    const now = BigInt(Date.now());
+    const validated: { key: bigint; value: bigint; expiry: bigint }[] = [];
+
+    for (const entry of rawEntries) {
+      if (!Array.isArray(entry) || entry.length !== 2) {
+        throw new SnapshotCorruptedError('Malformed snapshot entry tuple');
+      }
+      const [rawKey, rawMeta] = entry;
+      if (typeof rawKey !== 'string' || !rawMeta || typeof rawMeta !== 'object') {
+        throw new SnapshotCorruptedError('Malformed snapshot entry payload');
+      }
+
+      let key: bigint;
+      let value: bigint;
+      let expiry: bigint;
+      try {
+        key = BigInt(rawKey);
+        value = BigInt(rawMeta.value);
+        expiry = BigInt(rawMeta.expiry);
+      } catch {
+        throw new SnapshotCorruptedError('Invalid bigint value in snapshot entry');
+      }
+
+      assertKey(key);
+      assertValue(value);
+      if (expiry < 0n || expiry > MAX_I64) {
+        throw new SnapshotCorruptedError('Invalid expiry timestamp in snapshot entry');
+      }
+
+      if (expiry !== 0n && expiry <= now) continue;
+      validated.push({ key, value, expiry });
+    }
+
+    if (validated.length > this.capacity) {
+      throw new Error(`Snapshot entry count (${validated.length}) exceeds cache maxSize (${this.capacity})`);
+    }
+
+    this.lock();
+    try {
+      this.header[H_SIZE] = 0n;
+      this.header[H_HEAD] = NULL;
+      this.header[H_TAIL] = NULL;
+      this.keyIndex.clear();
+      for (let i = 0; i < this.capacity; i++) {
+        this.setNode(i, N_KEY, NULL);
+        this.setNode(i, N_VALUE, NULL);
+        this.setNode(i, N_EXPIRY, NULL);
+        this.setNode(i, N_PREV, NULL);
+        this.setNode(i, N_NEXT, NULL);
+      }
+
+      for (let i = 0; i < validated.length; i++) {
+        const { key, value, expiry } = validated[i];
+        this.setNode(i, N_KEY, key);
+        this.setNode(i, N_VALUE, value);
+        this.setNode(i, N_EXPIRY, expiry);
+        this.keyIndex.set(key, i);
+        this.insertAtHead(i);
+        this.header[H_SIZE] += 1n;
+      }
+
+      return validated.length;
     } finally {
       this.unlock();
     }
