@@ -397,13 +397,20 @@ export class AgenticMemoryKV {
     const rawEntries = MemorySnapshot.restore(snapshot);
     const now = BigInt(Date.now());
     const validated: { key: bigint; value: bigint; expiry: bigint }[] = [];
+    const seenKeys = new Set<bigint>();
 
     for (const entry of rawEntries) {
       if (!Array.isArray(entry) || entry.length !== 2) {
         throw new SnapshotCorruptedError('Malformed snapshot entry tuple');
       }
       const [rawKey, rawMeta] = entry;
-      if (typeof rawKey !== 'string' || !rawMeta || typeof rawMeta !== 'object') {
+      if (
+        typeof rawKey !== 'string' ||
+        !rawMeta ||
+        typeof rawMeta !== 'object' ||
+        typeof rawMeta.value !== 'string' ||
+        typeof rawMeta.expiry !== 'string'
+      ) {
         throw new SnapshotCorruptedError('Malformed snapshot entry payload');
       }
 
@@ -423,6 +430,10 @@ export class AgenticMemoryKV {
       if (expiry < 0n || expiry > MAX_I64) {
         throw new SnapshotCorruptedError('Invalid expiry timestamp in snapshot entry');
       }
+      if (seenKeys.has(key)) {
+        throw new SnapshotCorruptedError(`Duplicate key in snapshot: ${key.toString()}`);
+      }
+      seenKeys.add(key);
 
       if (expiry !== 0n && expiry <= now) continue;
       validated.push({ key, value, expiry });
