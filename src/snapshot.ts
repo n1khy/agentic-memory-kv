@@ -39,11 +39,13 @@ const decoder = new TextDecoder();
 
 export class MemorySnapshot {
   public static create(entries: [string, any][]): Uint8Array {
-    const payloadStr = JSON.stringify(entries);
+    const version = 1;
+    const createdAt = Date.now();
+    const payloadStr = JSON.stringify({ version, createdAt, entries });
     const checksum = calculateCRC32(encoder.encode(payloadStr));
     const data: SnapshotData = {
-      version: 1,
-      createdAt: Date.now(),
+      version,
+      createdAt,
       checksum,
       entries
     };
@@ -52,6 +54,10 @@ export class MemorySnapshot {
   }
 
   public static restore(bytes: Uint8Array): [string, any][] {
+    if (!(bytes instanceof Uint8Array)) {
+      throw new SnapshotCorruptedError('Snapshot must be a Uint8Array');
+    }
+
     let data: SnapshotData;
     try {
       const jsonStr = decoder.decode(bytes);
@@ -60,16 +66,50 @@ export class MemorySnapshot {
       throw new SnapshotCorruptedError(`Failed to parse snapshot JSON: ${e.message}`);
     }
 
-    if (!data || !Array.isArray(data.entries)) {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      throw new SnapshotCorruptedError('Malformed snapshot data: expected object envelope');
+    }
+
+    const keys = Object.keys(data);
+    if (
+      keys.length !== 4 ||
+      !Object.prototype.hasOwnProperty.call(data, 'version') ||
+      !Object.prototype.hasOwnProperty.call(data, 'createdAt') ||
+      !Object.prototype.hasOwnProperty.call(data, 'checksum') ||
+      !Object.prototype.hasOwnProperty.call(data, 'entries')
+    ) {
+      throw new SnapshotCorruptedError('Malformed snapshot envelope: unexpected or missing header fields');
+    }
+
+    if (data.version !== 1) {
+      throw new SnapshotCorruptedError(`Unsupported snapshot version: ${String(data.version)}`);
+    }
+
+    if (typeof data.createdAt !== 'number' || !Number.isSafeInteger(data.createdAt) || data.createdAt < 0) {
+      throw new SnapshotCorruptedError('Malformed snapshot data: invalid createdAt timestamp');
+    }
+
+    if (
+      typeof data.checksum !== 'number' ||
+      !Number.isInteger(data.checksum) ||
+      data.checksum < 0 ||
+      data.checksum > 0xFFFFFFFF
+    ) {
+      throw new SnapshotCorruptedError('Malformed snapshot data: missing or invalid CRC32 checksum');
+    }
+
+    if (!Array.isArray(data.entries)) {
       throw new SnapshotCorruptedError('Malformed snapshot data: missing entries array');
     }
 
-    if (data.checksum !== undefined) {
-      const payloadStr = JSON.stringify(data.entries);
-      const computed = calculateCRC32(encoder.encode(payloadStr));
-      if (computed !== data.checksum) {
-        throw new SnapshotCorruptedError(`Snapshot CRC32 checksum mismatch: expected ${data.checksum}, computed ${computed}`);
-      }
+    const payloadStr = JSON.stringify({
+      version: data.version,
+      createdAt: data.createdAt,
+      entries: data.entries
+    });
+    const computed = calculateCRC32(encoder.encode(payloadStr));
+    if (computed !== data.checksum) {
+      throw new SnapshotCorruptedError(`Snapshot CRC32 checksum mismatch: expected ${data.checksum}, computed ${computed}`);
     }
 
     return data.entries;
