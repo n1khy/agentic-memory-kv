@@ -102,4 +102,22 @@ describe('AgenticMemoryKV', () => {
     const results = cache.mget([10n, 99n, 30n]);
     expect(results).toEqual([100n, undefined, 300n]);
   });
+
+  it('prunes only expired entries and preserves live and permanent entries', () => {
+    const cache = new AgenticMemoryKV();
+    cache.set(1n, 10n, 500);
+    cache.set(2n, 20n, 1000);
+    cache.set(3n, 30n, 5000);
+    cache.set(4n, 40n, 0); // permanent
+
+    vi.advanceTimersByTime(1500);
+
+    expect(cache.pruneExpired()).toBe(2);
+    expect(cache.size).toBe(2);
+    expect(cache.has(1n)).toBe(false);
+    expect(cache.has(2n)).toBe(false);
+    expect(cache.get(3n)).toBe(30n);
+    expect(cache.get(4n)).toBe(40n);
+    expect(cache.pruneExpired()).toBe(0);
+  });
 });

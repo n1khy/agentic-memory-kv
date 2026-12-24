@@ -95,6 +95,34 @@ export class AgenticMemoryKV {
     return this.get(key) !== undefined;
   }
 
+  /**
+   * Scans the shared table and removes all expired entries, returning the count pruned.
+   */
+  public pruneExpired(): number {
+    this.lock();
+    try {
+      const now = BigInt(Date.now());
+      let pruned = 0;
+      for (let i = 0; i < this.capacity; i++) {
+        const key = this.getNode(i, N_KEY);
+        if (key === NULL) continue;
+        const expiry = this.getNode(i, N_EXPIRY);
+        if (expiry !== 0n && expiry <= now) {
+          this.keyIndex.delete(key);
+          this.unlink(i);
+          this.setNode(i, N_KEY, NULL);
+          this.setNode(i, N_VALUE, NULL);
+          this.setNode(i, N_EXPIRY, NULL);
+          this.header[H_SIZE] -= 1n;
+          pruned++;
+        }
+      }
+      return pruned;
+    } finally {
+      this.unlock();
+    }
+  }
+
   private lock() {
     this.futex.acquire();
   }
