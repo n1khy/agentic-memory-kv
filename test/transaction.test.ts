@@ -22,4 +22,35 @@ describe('MemoryTransaction', () => {
     tx.commit();
     expect(() => tx.set('k', 'v')).toThrow('Transaction already finished');
   });
+
+  it('leaves zero leaked state when rollback operations are applied', () => {
+    const store = new Map<string, any>([
+      ['existing', 'initial'],
+      ['toDelete', 'keepMe']
+    ]);
+    const tx = new MemoryTransaction();
+
+    tx.set('existing', 'updated', store.get('existing'));
+    store.set('existing', 'updated');
+
+    tx.set('added', 'temp', store.get('added'));
+    store.set('added', 'temp');
+
+    tx.delete('toDelete', store.get('toDelete'));
+    store.delete('toDelete');
+
+    for (const op of tx.rollback()) {
+      if (op.previousValue === undefined) {
+        store.delete(op.key);
+      } else {
+        store.set(op.key, op.previousValue);
+      }
+    }
+
+    expect(tx.isDone()).toBe(true);
+    expect(store.size).toBe(2);
+    expect(store.get('existing')).toBe('initial');
+    expect(store.get('toDelete')).toBe('keepMe');
+    expect(store.has('added')).toBe(false);
+  });
 });
